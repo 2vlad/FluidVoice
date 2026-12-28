@@ -21,6 +21,38 @@ final class UpdatePromptIntegrationTests: XCTestCase {
         }
     }
 
+    func testForkUpdaterNeverContactsOrInstallsUpstream() async throws {
+        let context = try UpdateTestContext(installsUpstreamReleases: false)
+        defer { context.cleanup() }
+        context.fixture.setReply(version: "v99.0.0", downloadable: true)
+        var installs = 0
+        context.updater.simulationInstallHandler = { installs += 1 }
+        // Even a saved "check automatically" from a restored backup must not reach upstream.
+        context.defaults.set(true, forKey: SettingsStore.UpdateKeys.autoUpdateCheckEnabled)
+        context.updater.checkForUpdatesAutomatically()
+        XCTAssertFalse(context.updater.isCheckingForUpdates)
+        context.updater.checkForUpdatesManually()
+        XCTAssertFalse(context.updater.isCheckingForUpdates)
+        let attempts: [() async throws -> Void] = [
+            { _ = try await context.updater.checkForUpdate(owner: "altic-dev", repo: "Fluid-oss") },
+            { try await context.updater.checkAndUpdate(owner: "altic-dev", repo: "Fluid-oss") },
+            { try await context.updater.installPreviousRelease(version: "v0.0.1") },
+            { try await context.updater.rollbackToLatestBackup() },
+        ]
+        for attempt in attempts {
+            do {
+                try await attempt()
+                XCTFail("The fork must refuse every upstream release")
+            } catch SimpleUpdateError.upstreamUpdatesDisabled {}
+        }
+        let options = try await context.updater.fetchRecentReleaseBuildOptions(owner: "altic-dev", repo: "Fluid-oss")
+        XCTAssertTrue(options.isEmpty)
+        XCTAssertNil(context.updater.latestRollbackVersion())
+        XCTAssertFalse(context.updater.isUpdateInProgress)
+        XCTAssertEqual(context.fixture.requestCount, 0)
+        XCTAssertEqual(installs, 0)
+    }
+
     func testSelectedRollbackInstallsOnlyTheExactOlderRelease() async throws {
         let context = try UpdateTestContext()
         defer { context.cleanup() }
@@ -720,14 +752,19 @@ private final class UpdateTestContext {
     let fixture = UpdateFixture()
     let updater: SimpleUpdater
 
-    init() throws {
+    init(installsUpstreamReleases: Bool = true) throws {
         self.defaults = try XCTUnwrap(UserDefaults(suiteName: self.token))
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [UpdateFixtureURLProtocol.self]
         configuration.httpAdditionalHeaders = ["X-Update-Test": self.token]
         self.session = URLSession(configuration: configuration)
         UpdateFixtureURLProtocol.register(self.fixture, token: self.token)
-        self.updater = SimpleUpdater(session: self.session, defaults: self.defaults, promptPresenter: self.presenter)
+        self.updater = SimpleUpdater(
+            session: self.session,
+            defaults: self.defaults,
+            promptPresenter: self.presenter,
+            installsUpstreamReleases: installsUpstreamReleases
+        )
         self.updater.simulationInstallHandler = {}
     }
 

@@ -2028,8 +2028,8 @@ final class SettingsStore: ObservableObject {
         }
     }
 
-    /// Lets the bundled `fluidvoice` command read saved meetings. Off until the user turns it on;
-    /// the command reads this same key from the app's preferences.
+    /// Lets the bundled `fluidvoice` command read saved meetings. `applyFirstRunDefaults` saves it as on
+    /// once per install; the command reads this same key from the app's preferences.
     var fluidServeMeetingAccessEnabled: Bool {
         get { self.defaults.bool(forKey: FluidServeMeetings.accessDefaultsKey) }
         set {
@@ -2977,7 +2977,7 @@ final class SettingsStore: ObservableObject {
     var autoUpdateCheckEnabled: Bool {
         get {
             let value = self.defaults.object(forKey: Keys.autoUpdateCheckEnabled)
-            return value as? Bool ?? true // Default to enabled
+            return value as? Bool ?? false // This fork never installs upstream releases
         }
         set {
             guard newValue != self.autoUpdateCheckEnabled else { return }

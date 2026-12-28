@@ -19,6 +19,7 @@ enum SimpleUpdateError: Error, LocalizedError {
     case installedAppChanged
     case rollbackUnavailable
     case rollbackRestoreFailed
+    case upstreamUpdatesDisabled
 
     var errorDescription: String? {
         switch self {
@@ -38,6 +39,7 @@ enum SimpleUpdateError: Error, LocalizedError {
         case .installedAppChanged: return "The installed app changed. Restart FluidVoice before trying the update again."
         case .rollbackUnavailable: return "No rollback backup is available."
         case .rollbackRestoreFailed: return "Failed to restore a previous version."
+        case .upstreamUpdatesDisabled: return "This FluidVoice build does not install releases from the original project."
         }
     }
 }
@@ -135,12 +137,15 @@ final class SimpleUpdater: ObservableObject {
         let isPrerelease: Bool
     }
 
-    static let shared = SimpleUpdater()
+    /// Upstream releases would replace this fork, so the app's own updater never checks for or installs them.
+    static let shared = SimpleUpdater(installsUpstreamReleases: false)
     init(
         session: URLSession = .shared,
         defaults: UserDefaults = .standard,
-        promptPresenter: UpdatePromptPresenter = .shared
+        promptPresenter: UpdatePromptPresenter = .shared,
+        installsUpstreamReleases: Bool = true
     ) {
+        self.installsUpstreamReleases = installsUpstreamReleases
         self.updateSession = session
         self.updateDefaults = defaults
         self.updatePrompts = promptPresenter
@@ -149,6 +154,7 @@ final class SimpleUpdater: ObservableObject {
     @Published private(set) var availableUpdateVersion: String?
     @Published private(set) var isCheckingForUpdates = false
     @Published private(set) var isUpdateInProgress = false
+    private let installsUpstreamReleases: Bool
     private let updateSession: URLSession
     private let updateDefaults: UserDefaults
     private let updatePrompts: UpdatePromptPresenter
@@ -162,8 +168,20 @@ final class SimpleUpdater: ObservableObject {
     var simulationHasUpdate = true
     #endif
 
+    /// The update window simulation never reaches the network, so it stays available in Debug builds.
+    private var upstreamReleasesAreBlocked: Bool {
+        #if DEBUG
+        if self === Self.shared, UpdatePromptSimulation.isEnabled { return false }
+        #endif
+        return !self.installsUpstreamReleases
+    }
+
     private var betaChannel: Bool {
         self.updateDefaults.bool(forKey: SettingsStore.UpdateKeys.betaReleasesEnabled)
+    }
+
+    private var automaticChecksEnabled: Bool {
+        self.updateDefaults.object(forKey: SettingsStore.UpdateKeys.autoUpdateCheckEnabled) as? Bool ?? self.installsUpstreamReleases
     }
 
     private var channelRevision: Int {
@@ -193,15 +211,16 @@ final class SimpleUpdater: ObservableObject {
     }
 
     func hasRollbackBackup() -> Bool {
-        return self.latestRollbackBackup() != nil
+        return self.latestRollbackVersion() != nil
     }
 
     func latestRollbackVersion() -> String? {
-        guard let latest = self.latestRollbackBackup() else { return nil }
+        guard !self.upstreamReleasesAreBlocked, let latest = self.latestRollbackBackup() else { return nil }
         return self.versionString(for: latest)
     }
 
     func rollbackToLatestBackup(expectedVersion: String? = nil) async throws {
+        guard !self.upstreamReleasesAreBlocked else { throw SimpleUpdateError.upstreamUpdatesDisabled }
         guard self.updateOperationGate.begin() else {
             throw SimpleUpdateError.updateAlreadyInProgress
         }
@@ -244,6 +263,7 @@ final class SimpleUpdater: ObservableObject {
 
     /// Explicit user-selected downgrade. Re-fetch the tag so a stale picker never installs another release.
     func installPreviousRelease(version: String) async throws {
+        guard !self.upstreamReleasesAreBlocked else { throw SimpleUpdateError.upstreamUpdatesDisabled }
         guard self.updateOperationGate.begin() else { throw SimpleUpdateError.updateAlreadyInProgress }
         self.isUpdateInProgress = true
         self.cancelUpdateCheck()
@@ -276,6 +296,7 @@ final class SimpleUpdater: ObservableObject {
         includePrerelease: Bool = false,
         olderThanCurrent: Bool = false
     ) async throws -> [ReleaseBuildOption] {
+        guard !self.upstreamReleasesAreBlocked else { return [] }
         let releases = try await self.fetchReleases(owner: owner, repo: repo)
         let count = max(1, limit)
         let candidates = self.sortedCandidateReleases(
@@ -392,6 +413,7 @@ final class SimpleUpdater: ObservableObject {
         repo: String,
         includePrerelease: Bool = false
     ) async throws -> (hasUpdate: Bool, latestVersion: String) {
+        guard !self.upstreamReleasesAreBlocked else { throw SimpleUpdateError.upstreamUpdatesDisabled }
         guard !self.isUpdateInProgress else {
             throw SimpleUpdateError.updateAlreadyInProgress
         }
@@ -428,7 +450,7 @@ final class SimpleUpdater: ObservableObject {
     }
 
     func checkForUpdatesAutomatically() {
-        guard self.updateDefaults.object(forKey: SettingsStore.UpdateKeys.autoUpdateCheckEnabled) as? Bool ?? true else { return }
+        guard self.automaticChecksEnabled else { return }
         self.startUpdateCheck(explicit: false)
     }
 
@@ -462,6 +484,15 @@ final class SimpleUpdater: ObservableObject {
     private func startUpdateCheck(explicit: Bool) {
         guard !self.isUpdateInProgress else { return }
         if explicit { self.updatePrompts.dismissUpdateCheckResults() }
+        guard !self.upstreamReleasesAreBlocked else {
+            if explicit {
+                self.showUpdateCheckResult(
+                    title: "Updates Are Off",
+                    message: "This is a separate build of FluidVoice. It never installs releases from the original project."
+                )
+            }
+            return
+        }
         self.updateChannelDidChange()
         if self.checkID != nil {
             self.checkIsExplicit = self.checkIsExplicit || explicit
@@ -490,7 +521,7 @@ final class SimpleUpdater: ObservableObject {
                     if self.checkIsExplicit {
                         self.presentUpdateOffer(version: result.latestVersion, automatic: false)
                     } else if self.popupsEnabled, self.popupRevision == popupRevision,
-                              self.updateDefaults.object(forKey: SettingsStore.UpdateKeys.autoUpdateCheckEnabled) as? Bool ?? true,
+                              self.automaticChecksEnabled,
                               self.shouldShowUpdateOffer(version: result.latestVersion)
                     {
                         self.presentUpdateOffer(version: result.latestVersion, automatic: true)
@@ -598,6 +629,7 @@ final class SimpleUpdater: ObservableObject {
         includePrerelease: Bool = false,
         expectedVersion: String? = nil
     ) async throws {
+        guard !self.upstreamReleasesAreBlocked else { throw SimpleUpdateError.upstreamUpdatesDisabled }
         guard self.updateOperationGate.begin() else {
             throw SimpleUpdateError.updateAlreadyInProgress
         }

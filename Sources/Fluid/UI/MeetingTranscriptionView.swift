@@ -65,7 +65,7 @@ struct MeetingTranscriptionSetupDraft: Equatable {
         let defaults = defaults.preferringLastPickedApplication(nil)
         self.autoDetectEnabled = autoDetectEnabled
         self.browserDetectionEnabled = browserDetectionEnabled
-        self.languageCode = defaults.languageCode ?? "en"
+        self.languageCode = defaults.languageCode ?? MeetingRecordingDefaults.defaultLanguageCode
         self.mode = defaults.mode
         self.title = Self.defaultTitle(mode: defaults.mode, applicationDisplayName: nil)
         self.selectedApplicationID = nil
@@ -845,7 +845,7 @@ struct MeetingTranscriptionView: View {
         let defaults = SettingsStore.shared.meetingRecordingDefaults
         let savedMicrophone = defaults.savedMicrophone(in: identities)
         let preferredInputUID = SettingsStore.shared.preferredInputDeviceUID
-        // Default preselection follows the system's current input, not the remembered device.
+        // The saved microphone comes first; the system's current input is the fallback.
         let selection = MeetingMicrophonePreselection.select(
             identities: identities,
             savedDeviceID: savedMicrophone?.captureDeviceID,

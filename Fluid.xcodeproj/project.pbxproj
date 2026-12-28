@@ -1076,7 +1076,7 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = "1.6.16";
-				PRODUCT_BUNDLE_IDENTIFIER = com.FluidApp.app.debug;
+				PRODUCT_BUNDLE_IDENTIFIER = uk.vladisdoing.fluidvoice.debug;
 				PRODUCT_NAME = "FluidVoice Debug";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				REGISTER_APP_GROUPS = YES;
@@ -1131,7 +1131,7 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = "1.6.16";
-				PRODUCT_BUNDLE_IDENTIFIER = com.FluidApp.app;
+				PRODUCT_BUNDLE_IDENTIFIER = uk.vladisdoing.fluidvoice;
 				PRODUCT_NAME = FluidVoice;
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				REGISTER_APP_GROUPS = YES;
@@ -1164,7 +1164,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.FluidApp.FluidDictationIntegrationTests;
+				PRODUCT_BUNDLE_IDENTIFIER = uk.vladisdoing.fluidvoice.tests;
 				PRODUCT_NAME = FluidDictationIntegrationTests;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_VERSION = 5.0;
@@ -1189,7 +1189,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.FluidApp.FluidDictationIntegrationTests;
+				PRODUCT_BUNDLE_IDENTIFIER = uk.vladisdoing.fluidvoice.tests;
 				PRODUCT_NAME = FluidDictationIntegrationTests;
 				SWIFT_VERSION = 5.0;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/FluidVoice.app/Contents/MacOS/FluidVoice";
@@ -1205,7 +1205,7 @@
 				DEVELOPMENT_TEAM = V4J43B279J;
 				ENABLE_HARDENED_RUNTIME = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.FluidApp.fluidvoice;
+				PRODUCT_BUNDLE_IDENTIFIER = uk.vladisdoing.fluidvoice.cli;
 				PRODUCT_MODULE_NAME = FluidVoiceCLI;
 				PRODUCT_NAME = fluidvoice;
 				SKIP_INSTALL = YES;
@@ -1223,7 +1223,7 @@
 				DEVELOPMENT_TEAM = V4J43B279J;
 				ENABLE_HARDENED_RUNTIME = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.FluidApp.fluidvoice;
+				PRODUCT_BUNDLE_IDENTIFIER = uk.vladisdoing.fluidvoice.cli;
 				PRODUCT_MODULE_NAME = FluidVoiceCLI;
 				PRODUCT_NAME = fluidvoice;
 				SKIP_INSTALL = YES;

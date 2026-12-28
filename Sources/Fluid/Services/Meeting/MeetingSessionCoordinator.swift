@@ -363,6 +363,7 @@ final class MeetingSessionCoordinator: ObservableObject {
         requirePreferredApplication: Bool = false
     ) async throws -> MeetingCaptureConfiguration {
         let microphone = try await MeetingCaptureSourceCatalog.defaultMicrophone(
+            saved: SettingsStore.shared.meetingRecordingDefaults,
             preferredCoreAudioUID: self.preferredMicrophoneUID()
         )
         var application: MeetingApplicationIdentity?
@@ -384,7 +385,7 @@ final class MeetingSessionCoordinator: ObservableObject {
         return MeetingCaptureConfiguration(
             mode: mode,
             title: title,
-            languageCode: SettingsStore.shared.meetingRecordingDefaults.languageCode ?? "en",
+            languageCode: SettingsStore.shared.meetingRecordingDefaults.languageCode ?? MeetingRecordingDefaults.defaultLanguageCode,
             application: application,
             microphone: microphone,
             timestampDefaultTitle: true

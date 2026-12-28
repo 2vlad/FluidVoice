@@ -1006,6 +1006,17 @@ final class AnalyticsDatabaseTests: XCTestCase {
         }
     }
 
+    func testForkReportsNothingUntilTheUserTurnsAReportOn() throws {
+        let defaults = try self.makeDefaults()
+        let daily = AnalyticsIdentityStore(defaults: defaults, report: .daily, enabledByDefault: false)
+        let detailed = AnalyticsIdentityStore(defaults: defaults, enabledByDefault: false)
+        XCTAssertNil(daily.installID)
+        XCTAssertNil(detailed.installID)
+        detailed.setEnabled(true)
+        XCTAssertNotNil(AnalyticsIdentityStore(defaults: defaults, enabledByDefault: false).installID)
+        XCTAssertNil(AnalyticsIdentityStore(defaults: defaults, report: .daily, enabledByDefault: false).installID)
+    }
+
     func testDailyAndDetailedChoicesRemainIndependentAcrossRestarts() throws {
         for dailyOn in [true, false] {
             for detailedOn in [true, false] {

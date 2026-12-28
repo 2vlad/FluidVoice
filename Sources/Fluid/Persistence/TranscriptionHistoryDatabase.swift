@@ -163,6 +163,13 @@ final class TranscriptionHistoryWriter: @unchecked Sendable {
     private let otherInstallDefaults: [UserDefaults]
     private let url: URL
     private let legacyKey = "TranscriptionHistoryEntries"
+    /// Every build that shares the default database: this fork, plus the upstream app it can replace.
+    private static let installBundleIdentifiers = [
+        "uk.vladisdoing.fluidvoice",
+        "uk.vladisdoing.fluidvoice.debug",
+        "com.FluidApp.app",
+        "com.FluidApp.app.debug",
+    ]
 
     /// `otherInstallDefaults` lists the installs sharing a custom `url`. Release and Debug keep separate
     /// defaults but share the default database and audio folder.
@@ -170,7 +177,7 @@ final class TranscriptionHistoryWriter: @unchecked Sendable {
         self.defaults = defaults
         self.url = url ?? URL(fileURLWithPath: NSHomeDirectory())
             .appendingPathComponent("Library/Application Support/FluidVoice/TranscriptionHistory.sqlite3")
-        self.otherInstallDefaults = url != nil ? otherInstallDefaults : ["com.FluidApp.app", "com.FluidApp.app.debug"]
+        self.otherInstallDefaults = url != nil ? otherInstallDefaults : Self.installBundleIdentifiers
             .filter { $0 != Bundle.main.bundleIdentifier }
             .compactMap { UserDefaults(suiteName: $0) }
     }

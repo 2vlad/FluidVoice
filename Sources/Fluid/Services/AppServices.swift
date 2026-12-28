@@ -143,6 +143,7 @@ final class AppServices: ObservableObject {
                 prepareDiarizationModel: { try await MeetingDiarizationModelStore.shared.ensureInstalled() }
             ),
             audioArbiter: self.meetingAudioActivityArbiter,
+            // Used only when no connected microphone is saved in meeting settings.
             preferredMicrophoneUID: { [weak self] in
                 self?.microphonePreferenceCoordinator.inputDeviceForCapture()?.uid
             },
