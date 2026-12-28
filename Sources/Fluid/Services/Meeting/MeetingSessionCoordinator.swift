@@ -708,6 +708,27 @@ final class MeetingSessionCoordinator: ObservableObject {
         }
     }
 
+    /// Lets a call that is starting have the recorder. Transcription holds the same audio lease, so
+    /// it stops here and continues later through `retryProcessing(sessionID:languageCode:)`; its
+    /// audio is already saved, and a checkpoint keeps what was transcribed.
+    ///
+    /// Only `.processing` can be interrupted. In `.stopping` the audio is still being finalized, and
+    /// cancelling there would lose the end of the recording.
+    /// Returns nil when nothing was interrupted, including when the work finished first.
+    func interruptProcessingForNewRecording() async -> InterruptedMeetingProcessing? {
+        guard case let .processing(sessionID, _) = self.state, self.terminationTask == nil,
+              let task = self.stopTask ?? self.retryTask
+        else { return nil }
+        let languageCode = self.activeSession?.processingAttempts.last?.languageCode
+        task.cancel()
+        let result = await task.result
+        // Whoever started the work clears these as well, but may be resumed after this caller.
+        if self.stopTask == task { self.stopTask = nil }
+        if self.retryTask == task { self.retryTask = nil }
+        guard case .failure = result else { return nil }
+        return InterruptedMeetingProcessing(sessionID: sessionID, languageCode: languageCode)
+    }
+
     @discardableResult
     func retryProcessing() async throws -> MeetingSession {
         guard let activeSession else { throw MeetingCoordinatorError.noRecoverableAudio }

@@ -771,6 +771,10 @@ private final nonisolated class ScreenCaptureMeetingRuntime: NSObject, MeetingCa
         }
         let filter: SCContentFilter
         let scope: MeetingCaptureScope
+        let runningBundleIdentifiers = Set(content.applications.map(\.bundleIdentifier))
+        let application = application.map {
+            MeetingRecordingSourceResolver.audioSource(for: $0, runningBundleIdentifiers: runningBundleIdentifiers)
+        }
         if let application, application.capturesAllInstances == true {
             let matching = content.applications.filter { $0.bundleIdentifier == application.bundleIdentifier && $0.processID > 0 }
             guard !matching.isEmpty else { throw MeetingCaptureError.applicationUnavailable(application.displayName) }

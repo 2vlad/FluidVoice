@@ -66,6 +66,41 @@ final class MeetingRecordingSourceTests: XCTestCase {
         XCTAssertEqual(Set(entries.map(\.id)).count, 1)
     }
 
+    func testWebAppIsCapturedThroughTheBrowserThatPlaysIt() {
+        let meet = MeetingApplicationIdentity(bundleIdentifier: "com.google.Chrome.app.kjgfgldnnfoeklkmfkjfagphfepbbdan", processID: 7, displayName: "Google Meet", windowID: 3)
+        let source = MeetingRecordingSourceResolver.audioSource(for: meet, runningBundleIdentifiers: [meet.bundleIdentifier, "com.google.Chrome"])
+        XCTAssertEqual(source.bundleIdentifier, "com.google.Chrome")
+        XCTAssertEqual(source.capturesAllInstances, true)
+        XCTAssertNil(source.processID)
+        XCTAssertNil(source.windowID)
+        XCTAssertEqual(source.displayName, "Google Meet")
+
+        XCTAssertEqual(
+            MeetingRecordingSourceResolver.audioSource(for: meet, runningBundleIdentifiers: [meet.bundleIdentifier]),
+            meet,
+            "Without its browser the web app keeps failing the usual way"
+        )
+        XCTAssertEqual(
+            MeetingRecordingSourceResolver.audioSource(for: self.zoom, runningBundleIdentifiers: ["com.google.Chrome"]),
+            self.zoom
+        )
+    }
+
+    func testAppsThatAreNeverRecordedListOneEntryPerAppAndKeepClosedOnes() {
+        let choices = MeetingAutomaticRecordingSettings.appChoices(
+            applications: [
+                MeetingApplicationIdentity(bundleIdentifier: "us.zoom.xos", processID: 1, displayName: "Zoom"),
+                MeetingApplicationIdentity(bundleIdentifier: "us.zoom.xos", processID: 2, displayName: "Zoom"),
+                MeetingApplicationIdentity(bundleIdentifier: "com.google.Chrome.app.meet", processID: 3, displayName: "Google Meet"),
+                MeetingApplicationIdentity(bundleIdentifier: "com.google.Chrome", processID: 4, displayName: "Google Chrome"),
+                MeetingApplicationIdentity(bundleIdentifier: "com.obsproject.obs-studio", processID: 5, displayName: "OBS"),
+            ],
+            excluded: ["com.example.closed"]
+        )
+        XCTAssertEqual(choices.map(\.id), ["com.example.closed", "com.google.Chrome", "us.zoom.xos"])
+        XCTAssertEqual(choices.map(\.name), ["com.example.closed", "Google Chrome", "Zoom"])
+    }
+
     func testMicrophoneLabelWhenNoDevicesAreAvailable() {
         var snapshot = self.snapshot()
         snapshot.microphones = MeetingMicrophoneCatalogSnapshot(identities: [], defaultCoreAudioUID: nil)

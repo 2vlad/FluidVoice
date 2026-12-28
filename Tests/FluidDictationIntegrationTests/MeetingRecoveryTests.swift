@@ -2423,6 +2423,89 @@ final class MeetingRecoveryTests: XCTestCase {
         XCTAssertNotNil(persistedOffer?.recoveryResolvedAt)
     }
 
+    // MARK: - A new call takes over from transcription
+
+    func testNewRecordingInterruptsTranscriptionWhichResumesAfterwards() async throws {
+        let original = SettingsStore.shared.fluidMeetEnabled
+        defer { SettingsStore.shared.fluidMeetEnabled = original }
+        SettingsStore.shared.fluidMeetEnabled = true
+        let dir = self.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = MeetingSessionStore(rootDirectory: dir)
+        let capture = StubCaptureController()
+        capture.startResult = MeetingCaptureStartResult(tracks: [self.makeMicrophoneTrack(chunks: [])], firstPresentationTime: nil)
+        let recorded = [self.makeMicrophoneTrack(chunks: [self.makeFinalizedChunk()])]
+        let processing = CancellableProcessingController()
+        let arbiter = StubArbiter()
+        let coordinator = MeetingSessionCoordinator(store: store, capture: capture, processing: processing, audioArbiter: arbiter)
+
+        let first = try await coordinator.startRecording(configuration: self.makeConfiguration())
+        let whileRecording = await coordinator.interruptProcessingForNewRecording()
+        XCTAssertNil(whileRecording, "A running recording is never interrupted")
+        XCTAssertTrue(coordinator.isRecording)
+
+        capture.stopResult = MeetingCaptureStopResult(tracks: recorded, stoppedAt: Date())
+        let stopTask = Task { try await coordinator.stopAndTranscribe() }
+        for _ in 0..<200 where !coordinator.isProcessing {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        let interrupted = await coordinator.interruptProcessingForNewRecording()
+        XCTAssertEqual(interrupted?.sessionID, first.id)
+        XCTAssertEqual(coordinator.state, .interrupted(first.id))
+        XCTAssertEqual(arbiter.releaseCount, 1)
+
+        // The next call starts at once, without waiting for the interrupted work to unwind.
+        processing.runsUntilCancelled = false
+        let second = try await coordinator.startRecording(configuration: self.makeConfiguration())
+        XCTAssertEqual(coordinator.state, .recording(second.id))
+        if case .success = await stopTask.result { XCTFail("The interrupted transcription must not report success") }
+        let saved = try await store.load(id: first.id)
+        XCTAssertEqual(saved?.state, .interrupted)
+        XCTAssertNil(saved?.recoveryResolvedAt)
+        XCTAssertEqual(saved?.hasRetryableAudio, true)
+
+        capture.stopResult = MeetingCaptureStopResult(tracks: recorded, stoppedAt: Date())
+        let finishedSecond = try await coordinator.stopAndTranscribe()
+        XCTAssertEqual(finishedSecond.id, second.id)
+        // Expired audio is swept right after a meeting completes, and a retry waits for that.
+        for _ in 0..<200 where !coordinator.isQuiescent {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        let resumed = try await coordinator.retryProcessing(sessionID: first.id, languageCode: interrupted?.languageCode)
+        XCTAssertEqual(resumed.id, first.id)
+        XCTAssertEqual(resumed.state, .completed)
+        XCTAssertEqual(Set(processing.languageCodes).count, 1)
+    }
+
+    func testAudioStillBeingFinalizedIsNotInterrupted() async throws {
+        let original = SettingsStore.shared.fluidMeetEnabled
+        defer { SettingsStore.shared.fluidMeetEnabled = original }
+        SettingsStore.shared.fluidMeetEnabled = true
+        let dir = self.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let capture = StubCaptureController()
+        capture.startResult = MeetingCaptureStartResult(tracks: [self.makeMicrophoneTrack(chunks: [])], firstPresentationTime: nil)
+        capture.onStop = { try? await Task.sleep(nanoseconds: 200_000_000) }
+        let coordinator = MeetingSessionCoordinator(
+            store: MeetingSessionStore(rootDirectory: dir), capture: capture, processing: StubProcessingController(), audioArbiter: StubArbiter()
+        )
+        let session = try await coordinator.startRecording(configuration: self.makeConfiguration())
+        capture.stopResult = MeetingCaptureStopResult(
+            tracks: [self.makeMicrophoneTrack(chunks: [self.makeFinalizedChunk()])],
+            stoppedAt: Date()
+        )
+        let stopTask = Task { try await coordinator.stopAndTranscribe() }
+        for _ in 0..<200 where coordinator.state != .stopping(session.id) {
+            await Task.yield()
+        }
+        XCTAssertEqual(coordinator.state, .stopping(session.id))
+        let interrupted = await coordinator.interruptProcessingForNewRecording()
+        XCTAssertNil(interrupted)
+        let finished = try await stopTask.value
+        XCTAssertEqual(finished.state, .completed)
+        XCTAssertTrue(finished.hasFinalizedAudio)
+    }
+
     // MARK: - Test 12: retry-by-id refused while recording, and while another retry is in-flight
 
     func testRetryByIDRefusedWhileRecordingAndWhileRetryInFlight() async throws {
@@ -6878,6 +6961,24 @@ private final class GatedProcessingController: MeetingProcessingControlling {
                 errorCode: nil
             )
         )
+    }
+}
+
+/// Transcribes until cancelled for as long as `runsUntilCancelled` is set, then succeeds at once.
+@MainActor
+private final class CancellableProcessingController: MeetingProcessingControlling {
+    var runsUntilCancelled = true
+    private(set) var languageCodes: [String] = []
+
+    func process(
+        session: MeetingSession,
+        sessionDirectory: URL,
+        progress: @escaping @MainActor (MeetingProcessingStage) -> Void
+    ) async throws -> MeetingProcessingResult {
+        self.languageCodes.append(session.languageCode)
+        progress(.transcribing)
+        if self.runsUntilCancelled { try await Task.sleep(nanoseconds: 60_000_000_000) }
+        return try await StubProcessingController().process(session: session, sessionDirectory: sessionDirectory, progress: progress)
     }
 }
 

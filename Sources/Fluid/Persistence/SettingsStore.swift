@@ -2261,6 +2261,24 @@ final class SettingsStore: ObservableObject {
         }
     }
 
+    /// Record every call without asking (default: ON). Detection above only offers.
+    var meetingAutoStartEnabled: Bool {
+        get { self.defaults.object(forKey: Keys.meetingAutoStartEnabled) as? Bool ?? true }
+        set {
+            objectWillChange.send()
+            self.defaults.set(newValue, forKey: Keys.meetingAutoStartEnabled)
+        }
+    }
+
+    /// Bundle IDs of apps whose calls are never recorded on their own.
+    var meetingAutoStartExcludedApps: Set<String> {
+        get { Set(self.defaults.stringArray(forKey: Keys.meetingAutoStartExcludedApps) ?? []) }
+        set {
+            objectWillChange.send()
+            self.defaults.set(newValue.sorted(), forKey: Keys.meetingAutoStartExcludedApps)
+        }
+    }
+
     /// Off until the user connects a calendar in meeting settings.
     var meetingCalendarEnabled: Bool {
         get { self.defaults.bool(forKey: Keys.meetingCalendarEnabled) }
@@ -6357,6 +6375,8 @@ private extension SettingsStore {
         static let fluidMeetEnabled = "FluidMeetEnabled"
         static let meetingAutoDetectEnabled = "MeetingAutoDetectEnabled"
         static let meetingAutoDetectBrowserEnabled = "MeetingAutoDetectBrowserEnabled"
+        static let meetingAutoStartEnabled = "MeetingAutoStartEnabled"
+        static let meetingAutoStartExcludedApps = "MeetingAutoStartExcludedApps"
         static let meetingCalendarEnabled = "MeetingCalendarEnabled"
         static let meetingCalendarDisabledIDs = "MeetingCalendarDisabledIDs"
         static let meetingCalendarPromptDismissed = "MeetingCalendarPromptDismissed"

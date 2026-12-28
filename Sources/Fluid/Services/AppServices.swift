@@ -162,17 +162,18 @@ final class AppServices: ObservableObject {
         )
         self._meetingSessionCoordinator = coordinator
         self.setupMeetingCoordinatorForwarding()
+        // Not queued: a stop by hand and a broken capture differ only in a state that can be gone
+        // by the next run-loop turn.
+        coordinator.$state
+            .sink { [weak self] state in self?.callAutoRecorder?.recordingStateChanged(to: state) }
+            .store(in: &self.cancellables)
         // Attach end monitoring to every captured call, including manual and menu-bar starts.
         // Start-prompt episodes remain consumed until the meeting's own evidence ends.
         coordinator.$state
             .receive(on: DispatchQueue.main)
             .sink { [weak self, weak coordinator] _ in
                 // Deliveries are queued, so read the state as it is now before calling a recording over.
-                Self.synchronizeMeetingEndWatch(
-                    state: coordinator?.state,
-                    session: coordinator?.activeSession,
-                    detector: self?._meetingAutoDetector
-                )
+                self?.synchronizeMeetingEndWatch(detector: self?._meetingAutoDetector)
                 if let currentState = coordinator?.state, MeetingOverlayVisibility.isVisible(for: currentState) {
                     MeetingRecordingSourcePromptController.shared.recordingDidStart()
                 }
@@ -214,30 +215,28 @@ final class AppServices: ObservableObject {
         )
         self._meetingAutoDetector = detector
         self.wireMeetingAutoDetector(detector)
-        if SettingsStore.shared.fluidMeetEnabled { detector.start() }
+        if SettingsStore.shared.fluidMeetEnabled {
+            detector.start()
+            self.startCallAutoRecorder()
+        }
         DebugLogger.shared.info("detector-started", source: "MeetingAutoDetector")
         return detector
     }
 
     private func wireMeetingAutoDetector(_ detector: MeetingAutoDetector) {
         // The detector is lazy; a manual recording may already be running when it is created.
-        Self.synchronizeMeetingEndWatch(
-            state: self._meetingSessionCoordinator?.state,
-            session: self._meetingSessionCoordinator?.activeSession,
-            detector: detector
-        )
+        self.synchronizeMeetingEndWatch(detector: detector)
         detector.onAutomaticTargetChanged = { [weak self, weak detector] target in
             self?.meetingAutomaticTarget = target
             // A cleared target may be detector teardown; never re-arm a watch from it.
             guard target != nil else { return }
-            Self.synchronizeMeetingEndWatch(
-                state: self?._meetingSessionCoordinator?.state,
-                session: self?._meetingSessionCoordinator?.activeSession,
-                detector: detector
-            )
+            self?.synchronizeMeetingEndWatch(detector: detector)
         }
-        detector.onPromptRequested = { [weak detector] request in
-            guard !MeetingRecordingSourcePromptController.shared.isPresented else {
+        detector.onPromptRequested = { [weak self, weak detector] request in
+            // A call that is recorded on its own needs no offer, and asks for setup by itself.
+            guard !MeetingRecordingSourcePromptController.shared.isPresented,
+                  self?.callAutoRecorder?.handles(bundleIdentifier: request.bundleIdentifier) != true
+            else {
                 detector?.timeoutDismissed(episodeID: request.episodeID)
                 return
             }
@@ -278,6 +277,7 @@ final class AppServices: ObservableObject {
         }
         MeetingStillRecordingNudgeController.shared.onDismiss = { [weak self] sessionID in
             self?._meetingAutoDetector?.stillRecordingNudgeDismissed(sessionID: sessionID)
+            self?.callAutoRecorder?.keepRecordingAfterQuestion(sessionID: sessionID)
         }
         MeetingStillRecordingNudgeController.shared.shouldContinueCountdown = { [weak self] sessionID in
             self?.canStopMeetingAfterEndConfirmation(sessionID: sessionID) == true
@@ -303,6 +303,9 @@ final class AppServices: ObservableObject {
         guard SettingsStore.shared.fluidMeetEnabled,
               Self.recordingSessionID(state: self._meetingSessionCoordinator?.state, session: self._meetingSessionCoordinator?.activeSession) == sessionID
         else { return false }
+        if let recorder = self.callAutoRecorder, recorder.isRecording(sessionID: sessionID) {
+            return recorder.isAskingToStop(sessionID: sessionID)
+        }
         return self._meetingAutoDetector?.canStopAfterEndConfirmation(sessionID: sessionID) == true
     }
 
@@ -310,12 +313,70 @@ final class AppServices: ObservableObject {
         guard self.canStopMeetingAfterEndConfirmation(sessionID: sessionID),
               let coordinator = self._meetingSessionCoordinator
         else { return }
+        if let recorder = self.callAutoRecorder, recorder.isRecording(sessionID: sessionID) {
+            recorder.stopAfterQuestion(sessionID: sessionID)
+            return
+        }
         do {
             _ = try await coordinator.stopAndTranscribe()
         } catch {
             // Capture/processing failures publish the coordinator's existing recovery state.
             DebugLogger.shared.error("Could not finish meeting: \(error.localizedDescription)", source: "MeetingAutoDetector")
         }
+    }
+
+    // MARK: - Automatic call recording
+
+    private(set) var callAutoRecorder: CallAutoRecorder?
+
+    private static var isHostingTests: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil || NSClassFromString("XCTestCase") != nil
+    }
+
+    private func startCallAutoRecorder() {
+        // The app hosts its own tests, and a test run must not start recording the Mac it runs on.
+        guard self.callAutoRecorder == nil, !Self.isHostingTests else { return }
+        let recorder = CallAutoRecorder(
+            // Only audio processes matter here, so skip the list of running apps.
+            audio: CoreAudioProcessActivityProvider(readOwners: { [] }),
+            recorder: LiveCallRecordingController(),
+            clock: SystemClock(),
+            isEnabled: { SettingsStore.shared.fluidMeetEnabled && SettingsStore.shared.meetingAutoStartEnabled },
+            excludedBundleIdentifiers: { SettingsStore.shared.meetingAutoStartExcludedApps }
+        )
+        recorder.onSetupNeeded = { request in
+            MeetingDetectionPromptController.shared.present(MeetingAutoDetector.PromptRequest(
+                episodeID: UUID(),
+                bundleIdentifier: request.bundleIdentifier,
+                pid: request.processID,
+                tier: request.kind == .browser ? .browserTier2 : .nativeTier1,
+                cta: .setup
+            ))
+        }
+        recorder.onAskToStop = { sessionID in
+            MeetingStillRecordingNudgeController.shared.present(sessionID: sessionID)
+        }
+        recorder.onAskToStopWithdrawn = {
+            MeetingStillRecordingNudgeController.shared.hide()
+        }
+        self.callAutoRecorder = recorder
+        recorder.start()
+        DebugLogger.shared.info("recorder-started", source: "CallAutoRecorder")
+    }
+
+    private func stopCallAutoRecorder() {
+        self.callAutoRecorder?.stop()
+        self.callAutoRecorder = nil
+    }
+
+    /// An automatic recording ends by its own rules, so the detector only watches the others.
+    private func synchronizeMeetingEndWatch(detector: MeetingAutoDetector?) {
+        let isAutomatic = self.callAutoRecorder?.isRecordingAutomatically == true
+        Self.synchronizeMeetingEndWatch(
+            state: isAutomatic ? .idle : self._meetingSessionCoordinator?.state,
+            session: self._meetingSessionCoordinator?.activeSession,
+            detector: detector
+        )
     }
 
     /// Watch one positively detected call without narrowing the audio being recorded.
@@ -448,6 +509,7 @@ final class AppServices: ObservableObject {
 
     private func refreshFluidMeetAvailability() {
         guard SettingsStore.shared.fluidMeetEnabled else {
+            self.stopCallAutoRecorder()
             self._meetingAutoDetector?.stop()
             self._meetingAutoDetector = nil
             self.meetingAutomaticTarget = nil
@@ -514,6 +576,7 @@ final class AppServices: ObservableObject {
 
     func shutdownForTermination() async {
         MeetingRecordingSourcePromptController.shared.cancel()
+        self.stopCallAutoRecorder()
         self._meetingAutoDetector?.stop()
         self._meetingAutoDetector = nil
         if let meetingSessionCoordinator = self._meetingSessionCoordinator {
