@@ -13,13 +13,21 @@ nonisolated enum MeetingTranscriptExporter {
         }.joined(separator: "\n\n")
     }
 
-    static func markdown(for session: MeetingSession, includeEchoes: Bool = false) -> String {
+    /// `summaries` are headings with text the app already shows as Markdown, so they are not escaped.
+    static func markdown(
+        for session: MeetingSession,
+        includeEchoes: Bool = false,
+        summaries: [(title: String, text: String)] = []
+    ) -> String {
         let speakerNames = Dictionary(uniqueKeysWithValues: session.activeSpeakers.map { ($0.id, $0.displayName) })
         let title = Self.markdownHeading(session.title)
         let segments = session.transcriptSegments
             .filter { includeEchoes || !$0.isEcho }
             .sorted { $0.start.seconds < $1.start.seconds }
         var blocks = ["# \(title)"]
+        for summary in summaries {
+            blocks += ["## \(summary.title)", summary.text]
+        }
         // The user's own markdown, so it is not escaped.
         if let notes = session.notes { blocks += ["## Notes", notes] }
         blocks.append("## Transcript")

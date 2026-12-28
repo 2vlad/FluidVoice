@@ -2279,6 +2279,15 @@ final class SettingsStore: ObservableObject {
         }
     }
 
+    /// Keep a Markdown copy of finished meetings in the home folder (default: ON).
+    var meetingAutoExportMarkdownEnabled: Bool {
+        get { self.defaults.object(forKey: Keys.meetingAutoExportMarkdownEnabled) as? Bool ?? true }
+        set {
+            objectWillChange.send()
+            self.defaults.set(newValue, forKey: Keys.meetingAutoExportMarkdownEnabled)
+        }
+    }
+
     /// Off until the user connects a calendar in meeting settings.
     var meetingCalendarEnabled: Bool {
         get { self.defaults.bool(forKey: Keys.meetingCalendarEnabled) }
@@ -6375,6 +6384,7 @@ private extension SettingsStore {
         static let fluidMeetEnabled = "FluidMeetEnabled"
         static let meetingAutoDetectEnabled = "MeetingAutoDetectEnabled"
         static let meetingAutoDetectBrowserEnabled = "MeetingAutoDetectBrowserEnabled"
+        static let meetingAutoExportMarkdownEnabled = "MeetingAutoExportMarkdownEnabled"
         static let meetingAutoStartEnabled = "MeetingAutoStartEnabled"
         static let meetingAutoStartExcludedApps = "MeetingAutoStartExcludedApps"
         static let meetingCalendarEnabled = "MeetingCalendarEnabled"

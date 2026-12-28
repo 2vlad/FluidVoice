@@ -125,6 +125,10 @@ final class MeetingSessionCoordinator: ObservableObject {
     @Published private(set) var titlesBeingGenerated: Set<MeetingSessionID> = []
     /// A saved meeting whose title the transcript just named, for lists that cache saved meetings.
     let generatedTitleSaved = PassthroughSubject<MeetingSession, Never>()
+    /// Transcription of a meeting finished and is stored.
+    var onMeetingCompleted: ((MeetingSession) -> Void)?
+    /// A finished meeting was edited: its title, speakers, text or notes.
+    var onCompletedMeetingChanged: ((MeetingSession) -> Void)?
     /// When live captions last heard words in the current recording. Nil without live captions.
     private(set) var lastLiveSpeechAt: Date?
 
@@ -1031,7 +1035,7 @@ final class MeetingSessionCoordinator: ObservableObject {
         }
         self.correctionUndoStacks[sessionID] = stack
 
-        self.refreshSlots(with: target)
+        self.publishEdit(target)
         return target
     }
 
@@ -1040,6 +1044,13 @@ final class MeetingSessionCoordinator: ObservableObject {
         if let completed = self.latestCompletedSession, completed.id == id { return completed }
         if let loaded = try await self.store.loadTranscript(id: id) { return loaded }
         throw MeetingCoordinatorError.noActiveMeeting
+    }
+
+    /// An edit of a saved meeting is stored. Audio cleanup does not come through here: it may hold a
+    /// history entry without its transcript.
+    private func publishEdit(_ session: MeetingSession) {
+        self.refreshSlots(with: session)
+        if session.state == .completed { self.onCompletedMeetingChanged?(session) }
     }
 
     private func refreshSlots(with session: MeetingSession) {
@@ -1209,7 +1220,7 @@ final class MeetingSessionCoordinator: ObservableObject {
         }
         self.correctionUndoStacks[sessionID] = stack
 
-        self.refreshSlots(with: target)
+        self.publishEdit(target)
         return target
     }
 
@@ -1265,7 +1276,7 @@ final class MeetingSessionCoordinator: ObservableObject {
         target.updatedAt = Date()
         try await self.store.save(target)
 
-        self.refreshSlots(with: target)
+        self.publishEdit(target)
         return target
     }
 
@@ -2082,6 +2093,7 @@ final class MeetingSessionCoordinator: ObservableObject {
             diagnosticStage = .completed
             // afterTranscription policy deletes here; sweep failures are logged, never affect this result.
             Task { @MainActor [weak self] in await self?.sweepExpiredAudio() }
+            self.onMeetingCompleted?(session)
             self.generateTitleIfNeeded(for: session)
             #if DEBUG
             diagnosticsProcessingSucceeded = true
@@ -2622,7 +2634,7 @@ extension MeetingSessionCoordinator {
         target.notes = notes
         target.updatedAt = Date()
         try await self.store.save(target)
-        self.refreshSlots(with: target)
+        self.publishEdit(target)
         return target
     }
 

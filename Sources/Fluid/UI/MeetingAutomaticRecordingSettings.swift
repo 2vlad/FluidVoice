@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// What happens without asking: which calls are recorded.
+/// What happens without asking: which calls are recorded, and where their transcripts are copied.
 /// Applies at once, like the calendar settings below it: there is nothing here to review before saving.
 struct MeetingAutomaticRecordingSettings: View {
     let applications: [MeetingApplicationOption]
@@ -75,6 +75,17 @@ struct MeetingAutomaticRecordingSettings: View {
                         .fluidDropdownStyle(fillsWidth: true)
                         .accessibilityLabel("Apps that are never recorded automatically")
                     }
+                }
+
+                FluidHairline()
+                MeetingAdaptiveSetupRow(
+                    title: "Save transcripts as Markdown",
+                    detail: "Keeps a copy of every meeting of a minute or longer in the FluidVoice Meetings folder in your home folder, until you delete it there.",
+                    trailingSwitch: true
+                ) {
+                    Toggle("Save transcripts as Markdown", isOn: self.$settings.meetingAutoExportMarkdownEnabled)
+                        .fluidSettingsSwitch()
+                        .accessibilityLabel("Save transcripts as Markdown")
                 }
             }
         }

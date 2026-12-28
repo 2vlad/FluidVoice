@@ -124,7 +124,14 @@ final class AppServices: ObservableObject {
         return arbiter
     }
 
-    private(set) lazy var meetingSummaryGeneration = MeetingSummaryGeneration()
+    private(set) lazy var meetingSummaryGeneration: MeetingSummaryGeneration = {
+        let generation = MeetingSummaryGeneration()
+        generation.onSaved = { [weak self] sessionID in self?.meetingMarkdownExporter?.summarySaved(sessionID: sessionID) }
+        return generation
+    }()
+
+    /// Nil while the app hosts its own tests, which finish meetings of their own.
+    private lazy var meetingMarkdownExporter: MeetingMarkdownAutoExporter? = Self.isHostingTests ? nil : MeetingMarkdownAutoExporter()
 
     /// Set by the open meeting view so quit can save notes typed in the last second.
     weak var meetingNotes: MeetingNotesModel?
@@ -161,6 +168,8 @@ final class AppServices: ObservableObject {
             }
         )
         self._meetingSessionCoordinator = coordinator
+        coordinator.onMeetingCompleted = { [weak self] session in self?.meetingMarkdownExporter?.meetingCompleted(session) }
+        coordinator.onCompletedMeetingChanged = { [weak self] session in self?.meetingMarkdownExporter?.meetingChanged(session) }
         self.setupMeetingCoordinatorForwarding()
         // Not queued: a stop by hand and a broken capture differ only in a state that can be gone
         // by the next run-loop turn.
