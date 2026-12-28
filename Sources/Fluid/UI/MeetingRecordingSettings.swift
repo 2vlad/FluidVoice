@@ -12,6 +12,7 @@ struct MeetingRecordingSettings: View {
     @Binding var retentionPolicy: MeetingAudioRetentionPolicy
     @ObservedObject private var dismissalAdvisor = MeetingAutoDetectDismissalAdvisor.shared
     @ObservedObject private var appServices = AppServices.shared
+    @ObservedObject private var settings = SettingsStore.shared
 
     let applications: [MeetingApplicationOption]
     let microphones: [MeetingMicrophoneOption]
@@ -295,6 +296,8 @@ struct MeetingRecordingSettings: View {
 
     private var automationSettings: some View {
         VStack(alignment: .leading, spacing: self.theme.metrics.spacing.xl) {
+            MeetingAutomaticRecordingSettings(applications: self.applications)
+
             MeetingSettingsGroup(title: "Your preferences") {
                 VStack(spacing: 0) {
                     MeetingAdaptiveSetupRow(
@@ -318,7 +321,9 @@ struct MeetingRecordingSettings: View {
                     FluidHairline()
                     MeetingAdaptiveSetupRow(
                         title: "Detect meetings automatically",
-                        detail: "Offer to record Zoom, Teams, and Webex meetings. Recording always starts with you.",
+                        detail: self.settings.meetingAutoStartEnabled
+                            ? "Offer to record Zoom, Teams, and Webex meetings that automatic recording leaves out."
+                            : "Offer to record Zoom, Teams, and Webex meetings. Recording always starts with you.",
                         trailingSwitch: true
                     ) {
                         Toggle("Detect meetings automatically", isOn: self.$draft.autoDetectEnabled)
@@ -413,7 +418,7 @@ struct MeetingRecordingSettings: View {
     }
 }
 
-private struct MeetingAdaptiveSetupRow<Content: View>: View {
+struct MeetingAdaptiveSetupRow<Content: View>: View {
     let title: String
     var detail: String?
     let trailingSwitch: Bool
@@ -468,7 +473,7 @@ private struct MeetingAdaptiveSetupRow<Content: View>: View {
 }
 
 /// A titled card of meeting settings on the shared look.
-private struct MeetingSettingsGroup<Content: View>: View {
+struct MeetingSettingsGroup<Content: View>: View {
     @Environment(\.theme) private var theme
     var title: String? = nil
     @ViewBuilder let content: () -> Content

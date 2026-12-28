@@ -125,6 +125,10 @@ final class MeetingSessionCoordinator: ObservableObject {
     @Published private(set) var titlesBeingGenerated: Set<MeetingSessionID> = []
     /// A saved meeting whose title the transcript just named, for lists that cache saved meetings.
     let generatedTitleSaved = PassthroughSubject<MeetingSession, Never>()
+    /// Transcription of a meeting finished and is stored.
+    var onMeetingCompleted: ((MeetingSession) -> Void)?
+    /// A finished meeting was edited: its title, speakers, text or notes.
+    var onCompletedMeetingChanged: ((MeetingSession) -> Void)?
     /// When live captions last heard words in the current recording. Nil without live captions.
     private(set) var lastLiveSpeechAt: Date?
 
@@ -363,6 +367,7 @@ final class MeetingSessionCoordinator: ObservableObject {
         requirePreferredApplication: Bool = false
     ) async throws -> MeetingCaptureConfiguration {
         let microphone = try await MeetingCaptureSourceCatalog.defaultMicrophone(
+            saved: SettingsStore.shared.meetingRecordingDefaults,
             preferredCoreAudioUID: self.preferredMicrophoneUID()
         )
         var application: MeetingApplicationIdentity?
@@ -384,7 +389,7 @@ final class MeetingSessionCoordinator: ObservableObject {
         return MeetingCaptureConfiguration(
             mode: mode,
             title: title,
-            languageCode: SettingsStore.shared.meetingRecordingDefaults.languageCode ?? "en",
+            languageCode: SettingsStore.shared.meetingRecordingDefaults.languageCode ?? MeetingRecordingDefaults.defaultLanguageCode,
             application: application,
             microphone: microphone,
             timestampDefaultTitle: true
@@ -707,6 +712,27 @@ final class MeetingSessionCoordinator: ObservableObject {
         }
     }
 
+    /// Lets a call that is starting have the recorder. Transcription holds the same audio lease, so
+    /// it stops here and continues later through `retryProcessing(sessionID:languageCode:)`; its
+    /// audio is already saved, and a checkpoint keeps what was transcribed.
+    ///
+    /// Only `.processing` can be interrupted. In `.stopping` the audio is still being finalized, and
+    /// cancelling there would lose the end of the recording.
+    /// Returns nil when nothing was interrupted, including when the work finished first.
+    func interruptProcessingForNewRecording() async -> InterruptedMeetingProcessing? {
+        guard case let .processing(sessionID, _) = self.state, self.terminationTask == nil,
+              let task = self.stopTask ?? self.retryTask
+        else { return nil }
+        let languageCode = self.activeSession?.processingAttempts.last?.languageCode
+        task.cancel()
+        let result = await task.result
+        // Whoever started the work clears these as well, but may be resumed after this caller.
+        if self.stopTask == task { self.stopTask = nil }
+        if self.retryTask == task { self.retryTask = nil }
+        guard case .failure = result else { return nil }
+        return InterruptedMeetingProcessing(sessionID: sessionID, languageCode: languageCode)
+    }
+
     @discardableResult
     func retryProcessing() async throws -> MeetingSession {
         guard let activeSession else { throw MeetingCoordinatorError.noRecoverableAudio }
@@ -1009,7 +1035,7 @@ final class MeetingSessionCoordinator: ObservableObject {
         }
         self.correctionUndoStacks[sessionID] = stack
 
-        self.refreshSlots(with: target)
+        self.publishEdit(target)
         return target
     }
 
@@ -1018,6 +1044,13 @@ final class MeetingSessionCoordinator: ObservableObject {
         if let completed = self.latestCompletedSession, completed.id == id { return completed }
         if let loaded = try await self.store.loadTranscript(id: id) { return loaded }
         throw MeetingCoordinatorError.noActiveMeeting
+    }
+
+    /// An edit of a saved meeting is stored. Audio cleanup does not come through here: it may hold a
+    /// history entry without its transcript.
+    private func publishEdit(_ session: MeetingSession) {
+        self.refreshSlots(with: session)
+        if session.state == .completed { self.onCompletedMeetingChanged?(session) }
     }
 
     private func refreshSlots(with session: MeetingSession) {
@@ -1187,7 +1220,7 @@ final class MeetingSessionCoordinator: ObservableObject {
         }
         self.correctionUndoStacks[sessionID] = stack
 
-        self.refreshSlots(with: target)
+        self.publishEdit(target)
         return target
     }
 
@@ -1243,7 +1276,7 @@ final class MeetingSessionCoordinator: ObservableObject {
         target.updatedAt = Date()
         try await self.store.save(target)
 
-        self.refreshSlots(with: target)
+        self.publishEdit(target)
         return target
     }
 
@@ -2060,6 +2093,7 @@ final class MeetingSessionCoordinator: ObservableObject {
             diagnosticStage = .completed
             // afterTranscription policy deletes here; sweep failures are logged, never affect this result.
             Task { @MainActor [weak self] in await self?.sweepExpiredAudio() }
+            self.onMeetingCompleted?(session)
             self.generateTitleIfNeeded(for: session)
             #if DEBUG
             diagnosticsProcessingSucceeded = true
@@ -2600,7 +2634,7 @@ extension MeetingSessionCoordinator {
         target.notes = notes
         target.updatedAt = Date()
         try await self.store.save(target)
-        self.refreshSlots(with: target)
+        self.publishEdit(target)
         return target
     }
 

@@ -2028,8 +2028,8 @@ final class SettingsStore: ObservableObject {
         }
     }
 
-    /// Lets the bundled `fluidvoice` command read saved meetings. Off until the user turns it on;
-    /// the command reads this same key from the app's preferences.
+    /// Lets the bundled `fluidvoice` command read saved meetings. `applyFirstRunDefaults` saves it as on
+    /// once per install; the command reads this same key from the app's preferences.
     var fluidServeMeetingAccessEnabled: Bool {
         get { self.defaults.bool(forKey: FluidServeMeetings.accessDefaultsKey) }
         set {
@@ -2258,6 +2258,33 @@ final class SettingsStore: ObservableObject {
         set {
             objectWillChange.send()
             self.defaults.set(newValue, forKey: Keys.meetingAutoDetectBrowserEnabled)
+        }
+    }
+
+    /// Record every call without asking (default: ON). Detection above only offers.
+    var meetingAutoStartEnabled: Bool {
+        get { self.defaults.object(forKey: Keys.meetingAutoStartEnabled) as? Bool ?? true }
+        set {
+            objectWillChange.send()
+            self.defaults.set(newValue, forKey: Keys.meetingAutoStartEnabled)
+        }
+    }
+
+    /// Bundle IDs of apps whose calls are never recorded on their own.
+    var meetingAutoStartExcludedApps: Set<String> {
+        get { Set(self.defaults.stringArray(forKey: Keys.meetingAutoStartExcludedApps) ?? []) }
+        set {
+            objectWillChange.send()
+            self.defaults.set(newValue.sorted(), forKey: Keys.meetingAutoStartExcludedApps)
+        }
+    }
+
+    /// Keep a Markdown copy of finished meetings in the home folder (default: ON).
+    var meetingAutoExportMarkdownEnabled: Bool {
+        get { self.defaults.object(forKey: Keys.meetingAutoExportMarkdownEnabled) as? Bool ?? true }
+        set {
+            objectWillChange.send()
+            self.defaults.set(newValue, forKey: Keys.meetingAutoExportMarkdownEnabled)
         }
     }
 
@@ -2977,7 +3004,7 @@ final class SettingsStore: ObservableObject {
     var autoUpdateCheckEnabled: Bool {
         get {
             let value = self.defaults.object(forKey: Keys.autoUpdateCheckEnabled)
-            return value as? Bool ?? true // Default to enabled
+            return value as? Bool ?? false // This fork never installs upstream releases
         }
         set {
             guard newValue != self.autoUpdateCheckEnabled else { return }
@@ -6357,6 +6384,9 @@ private extension SettingsStore {
         static let fluidMeetEnabled = "FluidMeetEnabled"
         static let meetingAutoDetectEnabled = "MeetingAutoDetectEnabled"
         static let meetingAutoDetectBrowserEnabled = "MeetingAutoDetectBrowserEnabled"
+        static let meetingAutoExportMarkdownEnabled = "MeetingAutoExportMarkdownEnabled"
+        static let meetingAutoStartEnabled = "MeetingAutoStartEnabled"
+        static let meetingAutoStartExcludedApps = "MeetingAutoStartExcludedApps"
         static let meetingCalendarEnabled = "MeetingCalendarEnabled"
         static let meetingCalendarDisabledIDs = "MeetingCalendarDisabledIDs"
         static let meetingCalendarPromptDismissed = "MeetingCalendarPromptDismissed"

@@ -261,6 +261,8 @@ final class MicrophoneChangeOverlayController {
 
     private static let displayDurationNanoseconds: UInt64 = 5_000_000_000
     private static let supportedBundleIdentifiers = [
+        "uk.vladisdoing.fluidvoice",
+        "uk.vladisdoing.fluidvoice.debug",
         "com.FluidApp.app",
         "com.FluidApp.app.debug",
     ]

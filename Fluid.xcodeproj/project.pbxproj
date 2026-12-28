@@ -19,6 +19,9 @@
 		209C92C604F912C74A733D21 /* ParakeetCompactModelSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC9A7E0C9B501E87114F7A88 /* ParakeetCompactModelSmokeTests.swift */; };
 		67F6BBBA604C996A20BEE7AC /* ParakeetArchiveDownloaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3398800F76A93226E76A5C9 /* ParakeetArchiveDownloaderTests.swift */; };
 		EA91B858DDC9E68655DCA343 /* ParakeetSpeechModelCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BF00D40A027DC3970C2D0AE /* ParakeetSpeechModelCatalogTests.swift */; };
+		C4110000000000000000A201 /* MeetingMarkdownAutoExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4110000000000000000A202 /* MeetingMarkdownAutoExportTests.swift */; };
+		C4110000000000000000A101 /* CallAutoRecorderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4110000000000000000A102 /* CallAutoRecorderTests.swift */; };
+		B87116F2FD0D4BBD84C126C2 /* ParakeetUnknownTokenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A13B695C982E47ED802F5BD6 /* ParakeetUnknownTokenTests.swift */; };
 		24AFD1DFC6BFC9DB5BC6329B /* UpdateRollbackBackupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91C92FF93D3D21E0FD4D93EE /* UpdateRollbackBackupTests.swift */; };
 		563881F82B15C86EDB50E198 /* UpdateInstallationPipelineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12B5FA911AD928DAFD058FB /* UpdateInstallationPipelineTests.swift */; };
 		7EAA9E7C4E4155A44F9CC415 /* UpdateAppReplacementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E4FCA0BC854678A142D944F /* UpdateAppReplacementTests.swift */; };
@@ -205,6 +208,9 @@
 		BC9A7E0C9B501E87114F7A88 /* ParakeetCompactModelSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParakeetCompactModelSmokeTests.swift; sourceTree = "<group>"; };
 		E3398800F76A93226E76A5C9 /* ParakeetArchiveDownloaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParakeetArchiveDownloaderTests.swift; sourceTree = "<group>"; };
 		6BF00D40A027DC3970C2D0AE /* ParakeetSpeechModelCatalogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParakeetSpeechModelCatalogTests.swift; sourceTree = "<group>"; };
+		C4110000000000000000A202 /* MeetingMarkdownAutoExportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingMarkdownAutoExportTests.swift; sourceTree = "<group>"; };
+		C4110000000000000000A102 /* CallAutoRecorderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallAutoRecorderTests.swift; sourceTree = "<group>"; };
+		A13B695C982E47ED802F5BD6 /* ParakeetUnknownTokenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParakeetUnknownTokenTests.swift; sourceTree = "<group>"; };
 		91C92FF93D3D21E0FD4D93EE /* UpdateRollbackBackupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateRollbackBackupTests.swift; sourceTree = "<group>"; };
 		F12B5FA911AD928DAFD058FB /* UpdateInstallationPipelineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateInstallationPipelineTests.swift; sourceTree = "<group>"; };
 		8E4FCA0BC854678A142D944F /* UpdateAppReplacementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateAppReplacementTests.swift; sourceTree = "<group>"; };
@@ -437,6 +443,9 @@
 				01DEEE85A263FAED9ED5DEF8 /* CompactSpeechModelArchiveTransportTests.swift */,
 				5F06B51CF3F45AF989D0CA7F /* ParakeetArchiveInstallerTests.swift */,
 				6BF00D40A027DC3970C2D0AE /* ParakeetSpeechModelCatalogTests.swift */,
+				C4110000000000000000A202 /* MeetingMarkdownAutoExportTests.swift */,
+				C4110000000000000000A102 /* CallAutoRecorderTests.swift */,
+				A13B695C982E47ED802F5BD6 /* ParakeetUnknownTokenTests.swift */,
 				7CDB0A292F3C4D5600FB7CAD /* DictationE2ETests.swift */,
 				D4C1900000000000000000B1 /* YearReviewTests.swift */,
 				CD1C7A0000000000000000B1 /* CustomDictionaryManualEntryTests.swift */,
@@ -772,6 +781,9 @@
 				640AB09C7781553DF72D1156 /* CompactSpeechModelArchiveTransportTests.swift in Sources */,
 				C093F64545C6FDD2D79BF559 /* ParakeetArchiveInstallerTests.swift in Sources */,
 				EA91B858DDC9E68655DCA343 /* ParakeetSpeechModelCatalogTests.swift in Sources */,
+				C4110000000000000000A201 /* MeetingMarkdownAutoExportTests.swift in Sources */,
+				C4110000000000000000A101 /* CallAutoRecorderTests.swift in Sources */,
+				B87116F2FD0D4BBD84C126C2 /* ParakeetUnknownTokenTests.swift in Sources */,
 				7CDB0A2D2F3C4D5600FB7CAD /* DictationE2ETests.swift in Sources */,
 				B52000000000000000000002 /* PrivateAIDictationTokenBudgetTests.swift in Sources */,
 				D4C1900000000000000000B2 /* YearReviewTests.swift in Sources */,
@@ -1072,7 +1084,7 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = "1.6.16";
-				PRODUCT_BUNDLE_IDENTIFIER = com.FluidApp.app.debug;
+				PRODUCT_BUNDLE_IDENTIFIER = uk.vladisdoing.fluidvoice.debug;
 				PRODUCT_NAME = "FluidVoice Debug";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				REGISTER_APP_GROUPS = YES;
@@ -1127,7 +1139,7 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = "1.6.16";
-				PRODUCT_BUNDLE_IDENTIFIER = com.FluidApp.app;
+				PRODUCT_BUNDLE_IDENTIFIER = uk.vladisdoing.fluidvoice;
 				PRODUCT_NAME = FluidVoice;
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				REGISTER_APP_GROUPS = YES;
@@ -1160,7 +1172,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.FluidApp.FluidDictationIntegrationTests;
+				PRODUCT_BUNDLE_IDENTIFIER = uk.vladisdoing.fluidvoice.tests;
 				PRODUCT_NAME = FluidDictationIntegrationTests;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_VERSION = 5.0;
@@ -1185,7 +1197,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.FluidApp.FluidDictationIntegrationTests;
+				PRODUCT_BUNDLE_IDENTIFIER = uk.vladisdoing.fluidvoice.tests;
 				PRODUCT_NAME = FluidDictationIntegrationTests;
 				SWIFT_VERSION = 5.0;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/FluidVoice.app/Contents/MacOS/FluidVoice";
@@ -1201,7 +1213,7 @@
 				DEVELOPMENT_TEAM = V4J43B279J;
 				ENABLE_HARDENED_RUNTIME = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.FluidApp.fluidvoice;
+				PRODUCT_BUNDLE_IDENTIFIER = uk.vladisdoing.fluidvoice.cli;
 				PRODUCT_MODULE_NAME = FluidVoiceCLI;
 				PRODUCT_NAME = fluidvoice;
 				SKIP_INSTALL = YES;
@@ -1219,7 +1231,7 @@
 				DEVELOPMENT_TEAM = V4J43B279J;
 				ENABLE_HARDENED_RUNTIME = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.FluidApp.fluidvoice;
+				PRODUCT_BUNDLE_IDENTIFIER = uk.vladisdoing.fluidvoice.cli;
 				PRODUCT_MODULE_NAME = FluidVoiceCLI;
 				PRODUCT_NAME = fluidvoice;
 				SKIP_INSTALL = YES;

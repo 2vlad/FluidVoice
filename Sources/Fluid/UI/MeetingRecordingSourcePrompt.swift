@@ -79,7 +79,7 @@ nonisolated struct MeetingRecordingSourceSnapshot {
         return MeetingCaptureConfiguration(
             mode: self.defaults.mode,
             title: MeetingTranscriptionSetupDraft.defaultTitle(mode: self.defaults.mode, applicationDisplayName: application?.displayName),
-            languageCode: self.defaults.languageCode ?? "en",
+            languageCode: self.defaults.languageCode ?? MeetingRecordingDefaults.defaultLanguageCode,
             platform: application.map { MeetingPlatformProfile(identifier: $0.bundleIdentifier, displayName: $0.displayName) },
             application: application,
             microphone: microphone,

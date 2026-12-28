@@ -231,6 +231,19 @@ final class MeetingSummaryController: ObservableObject {
             return hash != self.transcriptHash
         }
 
+        /// Every summary the app shows for this meeting, in the order of the summary menu.
+        static func shown(in directory: URL, for session: MeetingSession) -> [(title: String, text: String)] {
+            MeetingSummaryKind.allCases.compactMap { kind in
+                let url = directory.appendingPathComponent("manual-summary-\(kind.rawValue).json")
+                guard let data = try? Data(contentsOf: url),
+                      let saved = try? JSONDecoder().decode(Self.self, from: data), saved.isShown
+                else { return nil }
+                let text = saved.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { return nil }
+                return (kind.title, saved.isOutdated(for: session) ? "_Written before the latest edits._\n\n\(text)" : text)
+            }
+        }
+
         /// Upgrade before saving a rename, while the original title can still verify old files.
         /// Each upgrade remains valid even if a later write (including the rename) fails.
         static func migrateLegacySummaries(in directory: URL, for session: MeetingSession) throws {
@@ -353,6 +366,7 @@ final class MeetingSummaryGeneration: ObservableObject {
     @Published private(set) var isRunning = false
     @Published private(set) var savedRevision = 0
     @Published private(set) var error: String?
+    var onSaved: ((MeetingSessionID) -> Void)?
     private var operation: Task<Void, Never>?
     private let store: any MeetingSessionStoring
     private let remoteService: MeetingSummaryRemoteService
@@ -498,5 +512,6 @@ final class MeetingSummaryGeneration: ObservableObject {
                 to: directory.appendingPathComponent("manual-summary-\(kind.rawValue).json"), options: .atomic
             )
         }.value
+        self.onSaved?(sessionID)
     }
 }

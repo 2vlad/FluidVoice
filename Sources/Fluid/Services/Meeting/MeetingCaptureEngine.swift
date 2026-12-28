@@ -771,6 +771,10 @@ private final nonisolated class ScreenCaptureMeetingRuntime: NSObject, MeetingCa
         }
         let filter: SCContentFilter
         let scope: MeetingCaptureScope
+        let runningBundleIdentifiers = Set(content.applications.map(\.bundleIdentifier))
+        let application = application.map {
+            MeetingRecordingSourceResolver.audioSource(for: $0, runningBundleIdentifiers: runningBundleIdentifiers)
+        }
         if let application, application.capturesAllInstances == true {
             let matching = content.applications.filter { $0.bundleIdentifier == application.bundleIdentifier && $0.processID > 0 }
             guard !matching.isEmpty else { throw MeetingCaptureError.applicationUnavailable(application.displayName) }
@@ -2663,9 +2667,21 @@ nonisolated enum MeetingCaptureSourceCatalog {
         await self.microphoneSnapshot().identities
     }
 
-    static func defaultMicrophone(preferredCoreAudioUID: String? = nil) async throws -> MeetingMicrophoneIdentity {
-        let snapshot = await self.microphoneSnapshot()
+    static func defaultMicrophone(
+        saved: MeetingRecordingDefaults = .unconfigured,
+        preferredCoreAudioUID: String? = nil
+    ) async throws -> MeetingMicrophoneIdentity {
+        try await self.defaultMicrophone(in: self.microphoneSnapshot(), saved: saved, preferredCoreAudioUID: preferredCoreAudioUID)
+    }
+
+    /// The microphone saved in meeting settings, then the dictation preference, then the system input.
+    static func defaultMicrophone(
+        in snapshot: MeetingMicrophoneCatalogSnapshot,
+        saved: MeetingRecordingDefaults,
+        preferredCoreAudioUID: String?
+    ) throws -> MeetingMicrophoneIdentity {
         let microphones = snapshot.identities
+        if let savedMicrophone = saved.savedMicrophone(in: microphones) { return savedMicrophone }
         if let preferredCoreAudioUID,
            let preferred = microphones.first(where: { $0.coreAudioUID == preferredCoreAudioUID })
         {

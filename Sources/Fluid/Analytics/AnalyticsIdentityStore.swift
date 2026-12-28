@@ -19,8 +19,9 @@ nonisolated enum AnalyticsReport: String, Identifiable {
 
 /// Each report has its own choice, ID and pending cleanup, including across restarts.
 final nonisolated class AnalyticsIdentityStore: @unchecked Sendable {
-    static let shared = AnalyticsIdentityStore()
-    static let daily = AnalyticsIdentityStore(report: .daily)
+    /// This fork reports nothing until the user turns a report on in Settings.
+    static let shared = AnalyticsIdentityStore(enabledByDefault: false)
+    static let daily = AnalyticsIdentityStore(report: .daily, enabledByDefault: false)
 
     let report: AnalyticsReport
     private let enabledKey: String
@@ -34,7 +35,8 @@ final nonisolated class AnalyticsIdentityStore: @unchecked Sendable {
 
     private static let firstOpenKey = "AnalyticsFirstOpenAt"
 
-    init(defaults: UserDefaults = .standard, report: AnalyticsReport = .detailed) {
+    /// `enabledByDefault` applies only while the user has made no choice.
+    init(defaults: UserDefaults = .standard, report: AnalyticsReport = .detailed, enabledByDefault: Bool = true) {
         self.defaults = defaults
         self.report = report
         let legacyKey = "ShareAnonymousAnalytics"
@@ -43,9 +45,9 @@ final nonisolated class AnalyticsIdentityStore: @unchecked Sendable {
         self.purgeKey = report == .daily ? "DailyUsagePurgePending" : "AnalyticsPurgePending"
         // Snapshot the old choice once, before either switch can change independently.
         if report == .daily, defaults.object(forKey: self.enabledKey) == nil {
-            defaults.set(defaults.object(forKey: legacyKey) == nil || defaults.bool(forKey: legacyKey), forKey: self.enabledKey)
+            defaults.set(defaults.object(forKey: legacyKey) == nil ? enabledByDefault : defaults.bool(forKey: legacyKey), forKey: self.enabledKey)
         }
-        let enabled = defaults.object(forKey: self.enabledKey) == nil || defaults.bool(forKey: self.enabledKey)
+        let enabled = defaults.object(forKey: self.enabledKey) == nil ? enabledByDefault : defaults.bool(forKey: self.enabledKey)
         self.pendingPurge = !enabled || defaults.bool(forKey: self.purgeKey)
         if enabled {
             if let existing = defaults.string(forKey: self.idKey), !existing.isEmpty {

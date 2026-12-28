@@ -103,6 +103,22 @@ final class MeetingTranscriptNormalizerTests: XCTestCase {
         XCTAssertEqual(results.2, segments)
     }
 
+    func testLeftoverUnknownTokensNeverReachTheFinalText() async throws {
+        for (raw, expected) in [
+            ("все идет, нал<unk>т готов", "все идет, налёт готов"),
+            ("САМОЛ<unk>Т", "САМОЛЁТ"),
+            ("он сказал <unk> привет <unk>.", "он сказал привет."),
+            ("<unk>Ромашка<unk>", "Ромашка"),
+            ("без маркера  как было", "без маркера  как было"),
+        ] {
+            let result = try await MeetingTranscriptNormalizer.normalize([self.segment(raw)], languageCode: "ru")
+            XCTAssertEqual(result[0].text, expected)
+            XCTAssertEqual(result[0].originalText, "original evidence")
+        }
+        let english = try await MeetingTranscriptNormalizer.normalize([self.segment("a <unk>quoted<unk> word")], languageCode: "en")
+        XCTAssertEqual(english[0].text, "a quoted word")
+    }
+
     func testUnsafeAndOversizedTurnsPassThroughWithoutBlockingOtherTurns() async throws {
         let segments = [self.segment("twenty dollars\0"), self.segment(String(repeating: "a", count: 65_537)), self.segment("twenty dollars")]
         let result = try await MeetingTranscriptNormalizer.normalize(

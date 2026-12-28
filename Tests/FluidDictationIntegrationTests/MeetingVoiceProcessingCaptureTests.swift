@@ -967,7 +967,7 @@ final class MeetingVoiceProcessingCaptureTests: XCTestCase {
         MeetingMicrophoneIdentity(captureDeviceID: deviceID, coreAudioUID: uid, displayName: deviceID, role: role)
     }
 
-    func testPreselectionPrefersSystemDefaultOverSavedDevice() {
+    func testPreselectionPrefersConnectedSavedDeviceOverSystemDefault() {
         let identities = [
             self.identity("saved", uid: "saved-uid", role: .personal),
             self.identity("default", uid: "default-uid"),
@@ -980,8 +980,37 @@ final class MeetingVoiceProcessingCaptureTests: XCTestCase {
             preferredInputUID: nil,
             systemDefaultCaptureID: nil
         )
-        XCTAssertEqual(selection.deviceID, "default")
+        XCTAssertEqual(selection.deviceID, "saved")
         XCTAssertEqual(selection.role, .unknown)
+        let disconnected = MeetingMicrophonePreselection.select(
+            identities: [identities[1]],
+            savedDeviceID: "saved",
+            savedRole: .personal,
+            systemDefaultUID: "default-uid",
+            preferredInputUID: nil,
+            systemDefaultCaptureID: nil
+        )
+        XCTAssertEqual(disconnected.deviceID, "default", "A disconnected saved microphone falls back to the system input")
+    }
+
+    func testDefaultMicrophoneUsesTheOneSavedInMeetingSettingsFirst() throws {
+        let snapshot = MeetingMicrophoneCatalogSnapshot(
+            identities: [self.identity("system", uid: "system"), self.identity("dictation", uid: "dictation"), self.identity("meeting", uid: "meeting")],
+            defaultCoreAudioUID: "system"
+        )
+        var saved = MeetingRecordingDefaults.unconfigured
+        saved.isConfigured = true
+        saved.microphoneCaptureDeviceID = "meeting"
+        saved.microphoneCoreAudioUID = "meeting"
+        func selected(_ saved: MeetingRecordingDefaults, preferred: String?) throws -> String {
+            try MeetingCaptureSourceCatalog.defaultMicrophone(in: snapshot, saved: saved, preferredCoreAudioUID: preferred).captureDeviceID
+        }
+        XCTAssertEqual(try selected(saved, preferred: "dictation"), "meeting")
+        XCTAssertEqual(try selected(.unconfigured, preferred: "dictation"), "dictation")
+        XCTAssertEqual(try selected(.unconfigured, preferred: nil), "system")
+        saved.microphoneCaptureDeviceID = "unplugged"
+        saved.microphoneCoreAudioUID = "unplugged"
+        XCTAssertEqual(try selected(saved, preferred: "dictation"), "dictation")
     }
 
     func testPreselectionNeutralizesSavedRoleEvenWhenDeviceMatches() {
@@ -998,7 +1027,7 @@ final class MeetingVoiceProcessingCaptureTests: XCTestCase {
         XCTAssertEqual(selection.role, .unknown)
     }
 
-    /// System default → preferred input UID → `AVCaptureDevice.default` unique ID → first identity.
+    /// Without a saved device: system default → preferred input UID → `AVCaptureDevice.default` unique ID → first identity.
     func testPreselectionFallsBackThroughPreferredInputThenCaptureDeviceIDThenFirstIdentity() {
         let identities = [
             self.identity("a", uid: "a-uid"),

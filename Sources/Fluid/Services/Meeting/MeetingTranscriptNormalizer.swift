@@ -18,6 +18,7 @@ nonisolated enum MeetingTranscriptNormalizer {
                 guard formatted[index].status == .final,
                       !formatted[index].text.contains("\0"),
                       formatted[index].text.utf8.count <= FluidTextNormalizer.maximumUTF8Length else { continue }
+                formatted[index].text = Self.removingUnknownTokens(from: formatted[index].text, languageCode: languageCode)
                 for rule in rules {
                     try Task.checkCancellation()
                     formatted[index].text = DictionaryReplacementProtection.replacingMatches(
@@ -41,5 +42,27 @@ nonisolated enum MeetingTranscriptNormalizer {
         }
         try Task.checkCancellation()
         return formatted
+    }
+
+    /// Last resort for `<unk>` that `ParakeetUnknownTokenDecoder` left undecided. Parakeet has no token for
+    /// `ё` or quotation marks. Only a letter can stand between two letters, so that one is restored;
+    /// anywhere else the marker could be either and is dropped.
+    static func removingUnknownTokens(from text: String, languageCode: String) -> String {
+        let marker = "<unk>"
+        guard text.contains(marker) else { return text }
+        var result = text
+        if languageCode.lowercased().hasPrefix("ru") {
+            for (pattern, letter) in [
+                ("(?<=[А-ЯЁ])\(marker)(?=[А-ЯЁ])", "Ё"),
+                ("(?<=[А-Яа-яЁё])\(marker)(?=[А-Яа-яЁё])", "ё"),
+            ] {
+                result = result.replacingOccurrences(of: pattern, with: letter, options: .regularExpression)
+            }
+        }
+        return result
+            .replacingOccurrences(of: marker, with: "")
+            .replacingOccurrences(of: "[ \\t]{2,}", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "[ \\t]+(?=[.,!?;:…])", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

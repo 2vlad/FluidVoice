@@ -84,6 +84,20 @@ nonisolated enum MeetingRecordingSourceResolver {
         }
     }
 
+    /// A browser web app such as Google Meet's is only a window: its browser plays the call, and
+    /// capturing the web app itself records silence (#1505). The session keeps the app the user chose.
+    static func audioSource(
+        for application: MeetingApplicationIdentity,
+        runningBundleIdentifiers: Set<String>
+    ) -> MeetingApplicationIdentity {
+        guard let browser = MeetingAppRegistry.parentBrowser(ofWebApp: application.bundleIdentifier),
+              runningBundleIdentifiers.contains(browser)
+        else { return application }
+        var source = MeetingApplicationIdentity(bundleIdentifier: browser, displayName: application.displayName)
+        source.capturesAllInstances = true
+        return source
+    }
+
     /// A small value snapshot for menus. Capture resolves the full process set again at start.
     static func applicationChoices(from applications: [MeetingApplicationIdentity]) -> [MeetingApplicationIdentity] {
         var seen = Set<String>()

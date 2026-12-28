@@ -873,6 +873,40 @@ final class FluidServeTests: XCTestCase {
         XCTAssertEqual(result.exitCode, 1)
     }
 
+    // MARK: - First run
+
+    func testFirstRunTurnsMeetingAccessOnOnceAndRespectsALaterChoice() throws {
+        let suiteName = "FluidServeFirstRunTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        SettingsStore.enableMeetingAccessIfUnset(in: defaults)
+        XCTAssertEqual(defaults.object(forKey: FluidServeMeetings.accessDefaultsKey) as? Bool, true)
+
+        defaults.set(false, forKey: FluidServeMeetings.accessDefaultsKey)
+        SettingsStore.enableMeetingAccessIfUnset(in: defaults)
+        XCTAssertEqual(defaults.object(forKey: FluidServeMeetings.accessDefaultsKey) as? Bool, false)
+    }
+
+    func testFirstRunAsksForLaunchAtStartupOnlyFromAnApplicationsFolder() throws {
+        let suiteName = "LaunchAtStartupFirstRunTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        func shouldRequest(_ path: String) -> Bool {
+            SettingsStore.shouldRequestLaunchAtStartup(defaults: defaults, bundlePath: path, homeDirectory: "/Users/tester")
+        }
+
+        XCTAssertTrue(shouldRequest("/Applications/FluidVoice.app"))
+        XCTAssertTrue(shouldRequest("/Users/tester/Applications/FluidVoice.app"))
+        XCTAssertFalse(shouldRequest("/Volumes/FluidVoice/FluidVoice.app"))
+        XCTAssertFalse(shouldRequest("/Users/tester/Downloads/FluidVoice.app"))
+
+        defaults.set(true, forKey: "FirstRunLaunchAtStartupRequested")
+        XCTAssertFalse(shouldRequest("/Applications/FluidVoice.app"))
+    }
+
+    // MARK: - Bundled command
+
     func testTheBundledCommandReallyRunsAndObeysTheSwitch() throws {
         let tool = try XCTUnwrap(FluidServeSkillInstaller.bundledToolURL(), "The app under test must contain fluidvoice in Contents/Helpers")
         let key = FluidServeMeetings.accessDefaultsKey

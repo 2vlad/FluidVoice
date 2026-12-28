@@ -491,7 +491,7 @@ struct MeetingResultCanvas: View {
     @State private var isRenamingSession = false
     @State private var pendingRenameSessionText = ""
     @State private var isChoosingRetranscriptionLanguage = false
-    @State private var retranscriptionLanguageCode = "en"
+    @State private var retranscriptionLanguageCode = MeetingRecordingDefaults.defaultLanguageCode
     @State private var isShowingAssignSpeakers = false
     @State private var assignSpeakersFocus: SessionSpeakerID?
     @State private var documentSection: MeetingDocumentSection = .transcript

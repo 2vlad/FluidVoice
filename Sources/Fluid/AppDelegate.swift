@@ -97,6 +97,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
         // Initialize app settings (dock visibility, etc.)
         SettingsStore.shared.initializeAppSettings()
+        SettingsStore.shared.applyFirstRunDefaults()
         DictationAppSession.shared.start()
         Task.detached(priority: .utility) {
             let installed = CleanupMode.installedDefaultAppIDs()

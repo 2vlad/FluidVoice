@@ -1,0 +1,285 @@
+name: Build Signed macOS Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional tag to publish a GitHub Release (e.g. v1.6.16-vlad.1). Leave blank to upload artifact only."
+        required: false
+        default: ""
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-macos-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build & Sign FluidVoice (arm64)
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      BUNDLE_IDENTIFIER: uk.vladisdoing.fluidvoice
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install Metal Toolchain if missing
+        run: |
+          set -euo pipefail
+          if ! xcrun metal --version; then
+            xcodebuild -downloadComponent MetalToolchain
+            for _ in {1..24}; do
+              if xcrun --no-cache metal --version; then exit 0; fi
+              sleep 5
+            done
+            exit 1
+          fi
+
+      - name: Import signing certificate into temporary keychain
+        id: cert
+        env:
+          SIGN_CERT_P12_B64: ${{ secrets.MACOS_SIGN_CERT_P12_B64 }}
+          SIGN_CERT_PASSWORD: ${{ secrets.MACOS_SIGN_CERT_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$SIGN_CERT_P12_B64" || -z "$SIGN_CERT_PASSWORD" || -z "$APPLE_TEAM_ID" ]]; then
+            echo "Missing required signing secrets (MACOS_SIGN_CERT_P12_B64, MACOS_SIGN_CERT_PASSWORD, APPLE_TEAM_ID)." >&2
+            exit 1
+          fi
+
+          CERT_FILE="$RUNNER_TEMP/signing-cert.p12"
+          KEYCHAIN_PATH="$RUNNER_TEMP/release-signing.keychain-db"
+          KEYCHAIN_PASS="$(openssl rand -hex 24)"
+          printf '%s' "$SIGN_CERT_P12_B64" | base64 --decode > "$CERT_FILE"
+
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$CERT_FILE" \
+            -P "$SIGN_CERT_PASSWORD" \
+            -A -t cert -f pkcs12 \
+            -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          rm -f "$CERT_FILE"
+
+          SIGN_IDENTITY_HASH="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" \
+            | awk '/Developer ID Application:/ { print $2; exit }')"
+          if [[ -z "$SIGN_IDENTITY_HASH" ]]; then
+            SIGN_IDENTITY_HASH="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" \
+              | awk '/Apple (Distribution|Development):/ { print $2; exit }')"
+          fi
+          if [[ -z "$SIGN_IDENTITY_HASH" ]]; then
+            echo "No valid code-signing identity found in temporary keychain." >&2
+            security find-identity -v -p codesigning "$KEYCHAIN_PATH" >&2 || true
+            exit 1
+          fi
+
+          echo "Resolved signing identity hash: ${SIGN_IDENTITY_HASH:0:8}..."
+          echo "hash=$SIGN_IDENTITY_HASH" >> "$GITHUB_OUTPUT"
+
+      - name: Archive FluidVoice (arm64 Release)
+        env:
+          ARCHIVE_PATH: ${{ runner.temp }}/FluidVoice.xcarchive
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          xcodebuild archive \
+            -project Fluid.xcodeproj \
+            -scheme Fluid \
+            -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -archivePath "$ARCHIVE_PATH" \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_REQUIRED=YES \
+            CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID"
+
+      - name: Normalize, sign inside-out, verify, and package DMG/ZIP
+        id: package
+        env:
+          ARCHIVE_PATH: ${{ runner.temp }}/FluidVoice.xcarchive
+          DIST_DIR: ${{ runner.temp }}/dist
+          SIGN_IDENTITY_HASH: ${{ steps.cert.outputs.hash }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          APP_PATH="$ARCHIVE_PATH/Products/Applications/FluidVoice.app"
+          EXECUTABLE_PATH="$APP_PATH/Contents/MacOS/FluidVoice"
+          INFO_PLIST="$APP_PATH/Contents/Info.plist"
+          EFFECTIVE_ENTITLEMENTS="$RUNNER_TEMP/effective.entitlements"
+          VERIFIED_ENTITLEMENTS="$RUNNER_TEMP/verified.entitlements"
+
+          test -d "$APP_PATH"
+          test -x "$EXECUTABLE_PATH"
+          test -f "$INFO_PLIST"
+
+          # Preserve Xcode's expanded entitlements (includes com.apple.security.device.audio-input).
+          codesign -d --entitlements - --xml "$APP_PATH" > "$EFFECTIVE_ENTITLEMENTS" 2>/dev/null
+          plutil -lint "$EFFECTIVE_ENTITLEMENTS"
+          if [[ "$(plutil -extract 'com\.apple\.security\.device\.audio-input' raw -o - "$EFFECTIVE_ENTITLEMENTS")" != "true" ]]; then
+            echo "Xcode effective entitlements are missing com.apple.security.device.audio-input." >&2
+            exit 1
+          fi
+
+          ACTUAL_BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$INFO_PLIST")"
+          if [[ "$ACTUAL_BUNDLE_ID" != "$BUNDLE_IDENTIFIER" ]]; then
+            echo "Expected CFBundleIdentifier=$BUNDLE_IDENTIFIER, got $ACTUAL_BUNDLE_ID" >&2
+            exit 1
+          fi
+
+          # Restore canonical CTranscribe.framework version symlinks flattened by XCFramework copy.
+          CTRANSCRIBE_FRAMEWORK="$APP_PATH/Contents/Frameworks/CTranscribe.framework"
+          test -d "$CTRANSCRIBE_FRAMEWORK/Versions/A"
+          rm -rf \
+            "$CTRANSCRIBE_FRAMEWORK/Versions/Current" \
+            "$CTRANSCRIBE_FRAMEWORK/CTranscribe" \
+            "$CTRANSCRIBE_FRAMEWORK/Resources" \
+            "$CTRANSCRIBE_FRAMEWORK/Versions/A/_CodeSignature"
+          ln -s A "$CTRANSCRIBE_FRAMEWORK/Versions/Current"
+          ln -s Versions/Current/CTranscribe "$CTRANSCRIBE_FRAMEWORK/CTranscribe"
+          ln -s Versions/Current/Resources "$CTRANSCRIBE_FRAMEWORK/Resources"
+
+          # Sign embedded dylibs and frameworks first.
+          if [[ -d "$APP_PATH/Contents/Frameworks" ]]; then
+            find "$APP_PATH/Contents/Frameworks" -maxdepth 1 -name '*.dylib' -print0 | while IFS= read -r -d '' dylib; do
+              codesign --force --sign "$SIGN_IDENTITY_HASH" --options runtime --timestamp "$dylib"
+            done
+            find "$APP_PATH/Contents/Frameworks" -maxdepth 1 -name '*.framework' -print0 | while IFS= read -r -d '' fw; do
+              codesign --force --sign "$SIGN_IDENTITY_HASH" --options runtime --timestamp "$fw"
+            done
+          fi
+
+          # Sign bundled CLI helper and verify fv-serve alias.
+          FLUIDVOICE_CLI="$APP_PATH/Contents/Helpers/fluidvoice"
+          test -x "$FLUIDVOICE_CLI"
+          test -L "$APP_PATH/Contents/Helpers/fv-serve"
+          codesign --force --sign "$SIGN_IDENTITY_HASH" --options runtime --timestamp \
+            --identifier "${BUNDLE_IDENTIFIER}.cli" \
+            "$FLUIDVOICE_CLI"
+
+          # Sign the main app bundle preserving its effective entitlements.
+          codesign --force --sign "$SIGN_IDENTITY_HASH" --options runtime --timestamp \
+            --entitlements "$EFFECTIVE_ENTITLEMENTS" \
+            --identifier "$BUNDLE_IDENTIFIER" \
+            "$APP_PATH"
+
+          # Verify @rpath dependencies exist inside the bundle.
+          RPATH_COUNT=0
+          while IFS= read -r DEP; do
+            RPATH_COUNT=$((RPATH_COUNT + 1))
+            EMBEDDED="$APP_PATH/Contents/Frameworks/${DEP#@rpath/}"
+            if [[ ! -e "$EMBEDDED" ]]; then
+              echo "Missing embedded runtime dependency: $DEP" >&2
+              exit 1
+            fi
+          done < <(otool -L "$EXECUTABLE_PATH" | awk '$1 ~ /^@rpath\// { print $1 }')
+          if [[ "$RPATH_COUNT" -eq 0 ]]; then
+            echo "Expected at least one @rpath dependency." >&2
+            exit 1
+          fi
+
+          # Deep strict signature and entitlement verification.
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+          codesign -d --entitlements - --xml "$APP_PATH" > "$VERIFIED_ENTITLEMENTS" 2>/dev/null
+          if [[ "$(plutil -extract 'com\.apple\.security\.device\.audio-input' raw -o - "$VERIFIED_ENTITLEMENTS")" != "true" ]]; then
+            echo "Signed app is missing com.apple.security.device.audio-input." >&2
+            exit 1
+          fi
+
+          SIG_INFO="$(codesign -dv --verbose=4 "$APP_PATH" 2>&1 || true)"
+          grep -q "^Identifier=${BUNDLE_IDENTIFIER}$" <<< "$SIG_INFO"
+          grep -q "^TeamIdentifier=${APPLE_TEAM_ID}$" <<< "$SIG_INFO"
+
+          # Quick smoke test on the bundled CLI binary itself.
+          "$FLUIDVOICE_CLI" --help >/dev/null
+
+          # Package ZIP and DMG.
+          rm -rf "$DIST_DIR"
+          mkdir -p "$DIST_DIR/dmg-staging"
+          cp -R "$APP_PATH" "$DIST_DIR/dmg-staging/FluidVoice.app"
+          ln -s /Applications "$DIST_DIR/dmg-staging/Applications"
+
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$DIST_DIR/FluidVoice-arm64.app.zip"
+          hdiutil create \
+            -volname "FluidVoice" \
+            -srcfolder "$DIST_DIR/dmg-staging" \
+            -ov \
+            -format UDZO \
+            "$DIST_DIR/FluidVoice-arm64.dmg"
+
+          cp tools/install-macos.sh "$DIST_DIR/install-macos.sh"
+          chmod +x "$DIST_DIR/install-macos.sh"
+
+          (
+            cd "$DIST_DIR"
+            shasum -a 256 FluidVoice-arm64.dmg FluidVoice-arm64.app.zip install-macos.sh > SHA256SUMS.txt
+          )
+          cat "$DIST_DIR/SHA256SUMS.txt"
+
+          VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$INFO_PLIST")"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: FluidVoice-arm64-signed
+          path: |
+            ${{ runner.temp }}/dist/FluidVoice-arm64.dmg
+            ${{ runner.temp }}/dist/FluidVoice-arm64.app.zip
+            ${{ runner.temp }}/dist/install-macos.sh
+            ${{ runner.temp }}/dist/SHA256SUMS.txt
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIST_DIR: ${{ runner.temp }}/dist
+          TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
+          VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          set -euo pipefail
+          NOTES="Personal Apple Silicon build (v${VERSION}, commit ${GITHUB_SHA:0:9}) with automatic recording on all calls (.systemAudio), Russian ё/quotes recovery, local speaker naming, saved microphone persistence, Markdown auto-export (~/FluidVoice Meetings), and bundled fluidvoice CLI."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              "$DIST_DIR/FluidVoice-arm64.dmg" \
+              "$DIST_DIR/FluidVoice-arm64.app.zip" \
+              "$DIST_DIR/install-macos.sh" \
+              "$DIST_DIR/SHA256SUMS.txt" \
+              --clobber
+          else
+            gh release create "$TAG" \
+              "$DIST_DIR/FluidVoice-arm64.dmg" \
+              "$DIST_DIR/FluidVoice-arm64.app.zip" \
+              "$DIST_DIR/install-macos.sh" \
+              "$DIST_DIR/SHA256SUMS.txt" \
+              --title "FluidVoice $TAG (arm64)" \
+              --notes "$NOTES"
+          fi
+
+      - name: Clean up temporary keychain
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release-signing.keychain-db" 2>/dev/null || true

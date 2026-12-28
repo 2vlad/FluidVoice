@@ -1083,11 +1083,17 @@ final class LiveDetectionActivityGate: DetectionActivityGate {
 
     func preflightState() -> DetectionPreflightState {
         guard self.isIdle else { return .busy }
-        guard CGPreflightScreenCaptureAccess() else { return .needsSetup(.screenRecording) }
-        guard AVCaptureDeviceAuthorization.isMicrophoneAuthorized() else { return .needsSetup(.microphone) }
-        guard AppServices.shared.audioObserver.hasAvailableInputDevice else { return .needsSetup(.noInputDevice) }
-        guard MeetingStorageReadiness.hasSufficientFreeSpace() else { return .needsSetup(.storage) }
+        if let reason = Self.setupProblem() { return .needsSetup(reason) }
         return .ready
+    }
+
+    /// What the user has to fix before any meeting can be recorded.
+    static func setupProblem() -> DetectionSetupReason? {
+        guard CGPreflightScreenCaptureAccess() else { return .screenRecording }
+        guard AVCaptureDeviceAuthorization.isMicrophoneAuthorized() else { return .microphone }
+        guard AppServices.shared.audioObserver.hasAvailableInputDevice else { return .noInputDevice }
+        guard MeetingStorageReadiness.hasSufficientFreeSpace() else { return .storage }
+        return nil
     }
 }
 

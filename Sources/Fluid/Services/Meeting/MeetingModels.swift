@@ -150,6 +150,9 @@ nonisolated struct MeetingRecordingDefaults: Codable, Equatable {
     var microphoneRole: MeetingMicrophoneRole
     var languageCode: String? = nil
 
+    /// Spoken language of a new meeting until the user saves another one.
+    static let defaultLanguageCode = "ru"
+
     static let unconfigured = Self(
         isConfigured: false,
         mode: .systemAudio,
@@ -233,8 +236,9 @@ nonisolated struct MeetingMicrophoneIdentity: Codable, Equatable {
     }
 }
 
-/// Pure decision for the new-meeting sheet's default microphone. Semantic ownership is legacy
-/// metadata only; all new selections are neutral.
+/// Pure decision for a new meeting's default microphone. The microphone saved in meeting settings
+/// wins while it is connected; otherwise the choice follows the system's current input. Semantic
+/// ownership is legacy metadata only; all new selections are neutral.
 nonisolated enum MeetingMicrophonePreselection {
     static func select(
         identities: [MeetingMicrophoneIdentity],
@@ -244,7 +248,9 @@ nonisolated enum MeetingMicrophonePreselection {
         preferredInputUID: String?,
         systemDefaultCaptureID: String?
     ) -> (deviceID: String?, role: MeetingMicrophoneRole) {
-        let matched = systemDefaultUID.flatMap { uid in
+        let matched = savedDeviceID.flatMap { deviceID in
+            identities.first(where: { $0.captureDeviceID == deviceID })
+        } ?? systemDefaultUID.flatMap { uid in
             identities.first(where: { $0.coreAudioUID == uid })
         } ?? preferredInputUID.flatMap { uid in
             identities.first(where: { $0.coreAudioUID == uid })
@@ -253,7 +259,6 @@ nonisolated enum MeetingMicrophonePreselection {
         } ?? identities.first
 
         guard let matched else { return (nil, .unknown) }
-        _ = savedDeviceID
         _ = savedRole
         return (matched.captureDeviceID, .unknown)
     }
